@@ -1,0 +1,46 @@
+import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { authService } from '../services/authService.js'
+
+const AuthContext = createContext(null)
+
+export function AuthProvider({ children }) {
+  const [usuario, setUsuario]   = useState(null)
+  const [isLoading, setIsLoading] = useState(true)
+
+  // Al montar intenta recuperar la sesión si hay token en memoria
+  useEffect(() => {
+    const token = window.__AUTH_TOKEN__
+    if (!token) {
+      setIsLoading(false)
+      return
+    }
+    authService.me()
+      .then(u => setUsuario(u))
+      .catch(() => { window.__AUTH_TOKEN__ = null })
+      .finally(() => setIsLoading(false))
+  }, [])
+
+  const login = useCallback(async (email, password) => {
+    const { token, usuario } = await authService.login(email, password)
+    window.__AUTH_TOKEN__ = token
+    setUsuario(usuario)
+    return usuario
+  }, [])
+
+  const logout = useCallback(() => {
+    window.__AUTH_TOKEN__ = null
+    setUsuario(null)
+  }, [])
+
+  return (
+    <AuthContext.Provider value={{ usuario, isLoading, login, logout }}>
+      {children}
+    </AuthContext.Provider>
+  )
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext)
+  if (!ctx) throw new Error('useAuth debe usarse dentro de AuthProvider')
+  return ctx
+}

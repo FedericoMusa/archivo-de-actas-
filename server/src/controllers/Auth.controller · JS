@@ -1,0 +1,103 @@
+import bcrypt from 'bcryptjs'
+import { usuariosModel } from '../models/usuarios.model.js'
+import { generateToken } from '../utils/jwt.js'
+
+export const authController = {
+  async register(req, res) {
+    try {
+      const { email, nombre, password } = req.body
+
+      if (!nombre || !password) {
+        return res.status(400).json({ error: 'Nombre y contraseña son requeridos' })
+      }
+
+      if (password.length < 8) {
+        return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' })
+      }
+
+      const existente = await usuariosModel.findByEmail(email)
+      if (existente) {
+        return res.status(409).json({ error: 'Ya existe una cuenta con ese correo' })
+      }
+
+      const password_hash = await bcrypt.hash(password, 12)
+      const usuario = await usuariosModel.create({ email, nombre, password_hash })
+
+      return res.status(201).json({
+        message: 'Registro exitoso. Tu cuenta está pendiente de aprobación por un administrador.',
+        usuario: {
+          id:     usuario.id,
+          email:  usuario.email,
+          nombre: usuario.nombre,
+          estado: usuario.estado
+        }
+      })
+    } catch (err) {
+      console.error('[register]', err)
+      return res.status(500).json({ error: 'Error interno del servidor' })
+    }
+  },
+
+  async login(req, res) {
+    try {
+      const { email, password } = req.body
+
+      if (!email || !password) {
+        return res.status(400).json({ error: 'Email y contraseña son requeridos' })
+      }
+
+      const usuario = await usuariosModel.findByEmail(email)
+      if (!usuario) {
+        // Mismo mensaje para email o password incorrectos (no revelar cuál falló)
+        return res.status(401).json({ error: 'Credenciales incorrectas' })
+      }
+
+      const passwordOk = await bcrypt.compare(password, usuario.password_hash)
+      if (!passwordOk) {
+        return res.status(401).json({ error: 'Credenciales incorrectas' })
+      }
+
+      if (usuario.estado === 'pendiente') {
+        return res.status(403).json({
+          error: 'Tu cuenta está pendiente de aprobación. Contactá al administrador del sistema.'
+        })
+      }
+
+      if (usuario.estado === 'inactivo') {
+        return res.status(403).json({ error: 'Tu cuenta fue desactivada.' })
+      }
+
+      const token = generateToken({
+        id:    usuario.id,
+        email: usuario.email,
+        rol:   usuario.rol
+      })
+
+      return res.json({
+        token,
+        usuario: {
+          id:     usuario.id,
+          email:  usuario.email,
+          nombre: usuario.nombre,
+          rol:    usuario.rol
+        }
+      })
+    } catch (err) {
+      console.error('[login]', err)
+      return res.status(500).json({ error: 'Error interno del servidor' })
+    }
+  },
+
+  async me(req, res) {
+    try {
+      const usuario = await usuariosModel.findById(req.user.id)
+      if (!usuario) {
+        return res.status(404).json({ error: 'Usuario no encontrado' })
+      }
+      return res.json({ usuario })
+    } catch (err) {
+      console.error('[me]', err)
+      return res.status(500).json({ error: 'Error interno del servidor' })
+    }
+  }
+}
